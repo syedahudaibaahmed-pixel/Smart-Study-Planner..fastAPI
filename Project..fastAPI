@@ -1,0 +1,77 @@
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+from typing import List, Dict
+
+app = FastAPI(title="Smart Study Planner API")
+
+
+class StudyPlanRequest(BaseModel):
+    student_name: str
+    student_class: str
+    institute: str
+    subjects: List[str]
+    daily_hours: float = Field(gt=0)
+    days_left: int = Field(gt=0)
+    strengths: Dict[str, int]
+
+
+class StudyPlanResponse(BaseModel):
+    student_name: str
+    student_class: str
+    institute: str
+    days_left: int
+    daily_hours: float
+    total_study_hours: float
+    daily_plan: Dict[str, float]
+    weekly_plan: Dict[str, float]
+    subject_analysis: Dict[str, str]
+
+
+@app.post("/create-study-plan", response_model=StudyPlanResponse)
+def create_study_plan(data: StudyPlanRequest):
+
+    if set(data.subjects) != set(data.strengths.keys()):
+        raise HTTPException(
+            status_code=400,
+            detail="Subjects and strengths must match"
+        )
+
+    total_weight = 0
+    for level in data.strengths.values():
+        if level not in [1, 2, 3]:
+            raise HTTPException(
+                status_code=400,
+                detail="Strength levels must be 1, 2, or 3"
+            )
+        total_weight += level
+
+    daily_plan = {}
+    weekly_plan = {}
+    analysis = {}
+
+    for sub in data.subjects:
+        weight = data.strengths[sub]
+        daily_time = (weight / total_weight) * data.daily_hours
+        weekly_time = daily_time * 7
+
+        daily_plan[sub] = round(daily_time, 2)
+        weekly_plan[sub] = round(weekly_time, 2)
+
+        if weight == 1:
+            analysis[sub] = "Weak → Needs extra practice & revision"
+        elif weight == 2:
+            analysis[sub] = "Average → Regular study required"
+        else:
+            analysis[sub] = "Strong → Maintain with revision"
+
+    return {
+        "student_name": data.student_name,
+        "student_class": data.student_class,
+        "institute": data.institute,
+        "days_left": data.days_left,
+        "daily_hours": data.daily_hours,
+        "total_study_hours": round(data.daily_hours * data.days_left, 2),
+        "daily_plan": daily_plan,
+        "weekly_plan": weekly_plan,
+        "subject_analysis": analysis
+    }
